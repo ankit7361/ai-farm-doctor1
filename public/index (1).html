@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Farm Doctor</title>
+<style>
+:root{--bg:#f4f8ef;--card:#fff;--tx:#1d2b1a;--mu:#5e6e58;--g:#2f7d32;--g2:#e3f1de;--bd:#d6e2cf}
+@media(prefers-color-scheme:dark){:root{--bg:#141c12;--card:#1e2a1b;--tx:#e8f0e4;--mu:#9bad94;--g:#6cc36f;--g2:#25361f;--bd:#33452e}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:var(--g);color:#fff;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header h1{margin:0;font-size:1.3rem}header small{opacity:.9}
+main{max-width:1000px;margin:20px auto;padding:0 14px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px}
+h2{margin:0 0 10px;font-size:1.05rem}label{font-size:.85rem;color:var(--mu);display:block;margin:10px 0 4px}
+input,select,textarea,button{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)}
+button{background:var(--g);color:#fff;border:0;cursor:pointer;font-weight:600}button.alt{background:var(--g2);color:var(--tx);border:1px solid var(--bd)}
+button:disabled{opacity:.6}.row{display:flex;gap:8px}.drop{border:2px dashed var(--bd);border-radius:12px;text-align:center;padding:22px;cursor:pointer;color:var(--mu)}
+.drop img{max-width:100%;max-height:220px;border-radius:10px}.full{grid-column:1/-1}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.8rem;font-weight:700;background:var(--g2)}
+.High{background:#f8d7d3;color:#8a1c12}.Medium{background:#fdecc4;color:#7a5200}.Low{background:#d8efd5;color:#1d5c20}
+.bar{height:8px;background:var(--g2);border-radius:9px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--g)}
+ul{margin:4px 0 10px;padding-left:20px}h3{margin:12px 0 2px;font-size:.92rem;color:var(--g)}
+#chatlog{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.m{padding:8px 11px;border-radius:12px;max-width:85%;white-space:pre-wrap}.u{background:var(--g);color:#fff;align-self:flex-end}.b{background:var(--g2)}
+.hist{display:flex;gap:6px;flex-wrap:wrap}.hist button{width:auto;font-size:.8rem;padding:6px 10px}.err{color:#c0392b}
+</style></head><body>
+<header><div><h1>🌾 AI Farm Doctor</h1><small data-i18n="sub"></small></div>
+<select id="lang" style="width:auto"><option value="en">English</option><option value="hi">हिन्दी</option></select></header>
+<main>
+<section class="card"><h2 data-i18n="h_desc"></h2>
+<div class="drop" id="drop"><span data-i18n="drop"></span><br><img id="prev" hidden></div>
+<input type="file" id="file" accept="image/*" capture="environment" hidden>
+<label data-i18n="l_crop"></label><input id="crop" data-ph="p_crop">
+<label data-i18n="l_sym"></label>
+<textarea id="sym" rows="4" data-ph="p_sym"></textarea>
+<div class="row" style="margin-top:8px"><button class="alt" id="mic" data-i18n="mic"></button><button class="alt" id="clear" data-i18n="clear"></button></div>
+<button id="go" style="margin-top:10px" data-i18n="go"></button><p id="err" class="err"></p></section>
+<section class="card" id="resCard"><h2 data-i18n="h_diag"></h2><div id="res" style="color:var(--mu)"></div></section>
+<section class="card full"><h2 data-i18n="h_chat"></h2><div id="chatlog"></div>
+<div class="row"><input id="msg" data-ph="p_msg"><button id="send" style="width:110px" data-i18n="send"></button></div></section>
+<section class="card full"><h2 data-i18n="h_hist"></h2><div class="hist" id="hist"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let img=null,ctx=null,chat=[];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- Language (English / Hindi) ----------
+const T={
+en:{sub:'Multimodal Smart Farming Assistant',h_desc:'📸 Describe your crop problem',drop:'Tap to upload or take a leaf / plant photo',
+ l_crop:'Crop (optional)',p_crop:'e.g. Tomato, Wheat, Rice',l_sym:'Symptoms (type or use voice)',p_sym:'e.g. Yellow spots on lower leaves since 3 days…',
+ mic:'🎤 Speak',listen:'🎙️ Listening…',clear:'Clear',go:'🔍 Diagnose',busy:'Analysing…',h_diag:'🩺 Diagnosis',res_ph:'Results will appear here.',
+ h_chat:'💬 Ask a follow-up',p_msg:'Ask: how much neem oil? when to spray?',send:'Send',h_hist:'🕘 Past diagnoses',nohist:'No history yet.',
+ sev:'Severity',conf:'Confidence',s_seen:'Symptoms seen',s_cause:'Likely causes',s_org:'🌿 Organic treatment',s_chem:'🧪 Chemical treatment',
+ s_prev:'🛡️ Prevention',s_exp:'👨‍🌾 Expert advice',Low:'Low',Medium:'Medium',High:'High',
+ novoice:'Voice input not supported in this browser (use Chrome).',demo:'Demo mode: add GEMINI_API_KEY for real diagnosis.'},
+hi:{sub:'स्मार्ट खेती सहायक',h_desc:'📸 अपनी फसल की समस्या बताइए',drop:'पत्ते या पौधे की फोटो खींचने या चुनने के लिए यहाँ दबाइए',
+ l_crop:'फसल (ज़रूरी नहीं)',p_crop:'जैसे: टमाटर, गेहूँ, धान',l_sym:'लक्षण (लिखिए या बोलकर बताइए)',p_sym:'जैसे: 3 दिन से नीचे के पत्तों पर पीले धब्बे…',
+ mic:'🎤 बोलिए',listen:'🎙️ सुन रहा हूँ…',clear:'साफ़ करें',go:'🔍 जाँच करें',busy:'जाँच हो रही है…',h_diag:'🩺 जाँच का नतीजा',res_ph:'नतीजा यहाँ दिखेगा।',
+ h_chat:'💬 आगे का सवाल पूछिए',p_msg:'पूछिए: नीम का तेल कितना डालें? छिड़काव कब करें?',send:'भेजें',h_hist:'🕘 पुरानी जाँचें',nohist:'अभी कोई इतिहास नहीं है।',
+ sev:'गंभीरता',conf:'भरोसा',s_seen:'दिखे लक्षण',s_cause:'संभावित कारण',s_org:'🌿 जैविक इलाज',s_chem:'🧪 रासायनिक इलाज',
+ s_prev:'🛡️ बचाव',s_exp:'👨‍🌾 विशेषज्ञ सलाह',Low:'कम',Medium:'मध्यम',High:'ज़्यादा',
+ novoice:'इस ब्राउज़र में आवाज़ से लिखना काम नहीं करता (Chrome इस्तेमाल करें)।',demo:'डेमो मोड: असली जाँच के लिए GEMINI_API_KEY जोड़ें।'}
+};
+const L=()=>$('lang').value;const t=k=>(T[L()]||T.en)[k]||T.en[k];
+// severity can come back in English or Hindi; map to the English key used for colours
+const sevKey=s=>{s=String(s||'').trim();const e=['Low','Medium','High'].find(x=>x.toLowerCase()===s.toLowerCase());if(e)return e;
+ return({'कम':'Low','निम्न':'Low','मध्यम':'Medium','ज़्यादा':'High','ज्यादा':'High','अधिक':'High','उच्च':'High'})[s]||''};
+function applyLang(){document.documentElement.lang=L();
+ document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
+ document.querySelectorAll('[data-ph]').forEach(e=>e.placeholder=t(e.dataset.ph));
+ if(ctx)show(ctx);else $('res').textContent=t('res_ph');
+ hist();try{localStorage.setItem('afd_lang',L())}catch{}}
+$('lang').onchange=applyLang;
+
+// ---------- Photo ----------
+$('drop').onclick=()=>$('file').click();
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{
+ const s=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;
+ c.getContext('2d').drawImage(i,0,0,c.width,c.height);img=c.toDataURL('image/jpeg',.85);$('prev').src=img;$('prev').hidden=false};i.src=r.result};r.readAsDataURL(f)};
+$('clear').onclick=()=>{img=null;$('prev').hidden=true;$('file').value='';$('sym').value='';$('crop').value=''};
+
+// ---------- Voice input ----------
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{if(!SR)return alert(t('novoice'));
+ const r=new SR();r.lang=L()==='hi'?'hi-IN':'en-IN';r.onresult=e=>$('sym').value+=' '+e.results[0][0].transcript;r.start();$('mic').textContent=t('listen');r.onend=()=>$('mic').textContent=t('mic')};
+
+// ---------- Diagnosis ----------
+const list=(k,a)=>a&&a.length?`<h3>${t(k)}</h3><ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
+function show(r){const sk=sevKey(r.severity);$('res').style.color='';$('res').innerHTML=`<div style="font-size:1.2rem;font-weight:700">${esc(r.problem)}</div>
+<div><span class="badge ${sk}">${t('sev')}: ${esc(sk?t(sk):r.severity)}</span> <span class="badge">${esc(r.crop||'')}</span></div>
+<div style="font-size:.85rem;margin-top:8px">${t('conf')} ${esc(r.confidence)}%</div><div class="bar"><i style="width:${+r.confidence||0}%"></i></div>
+${list('s_seen',r.symptoms_seen)}${list('s_cause',r.causes)}${list('s_org',r.organic_treatment)}
+${list('s_chem',r.chemical_treatment)}${list('s_prev',r.prevention)}<h3>${t('s_exp')}</h3><p>${esc(r.expert_advice)}</p>`}
+$('go').onclick=async()=>{$('err').textContent='';$('go').disabled=true;$('go').textContent=t('busy');
+ try{const r=await fetch('/api/diagnose',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({image:img,crop:$('crop').value,symptoms:$('sym').value,lang:L()})});
+ const d=await r.json();if(!r.ok)throw new Error(d.error);ctx=d.result;show(ctx);if(d.demo)$('err').textContent=t('demo');
+ save(ctx);chat=[];$('chatlog').innerHTML=''}catch(e){$('err').textContent=e.message}
+ $('go').disabled=false;$('go').textContent=t('go')};
+
+// ---------- Chat ----------
+function add(x,c){const d=document.createElement('div');d.className='m '+c;d.textContent=x;$('chatlog').append(d);$('chatlog').scrollTop=9e9}
+async function send(){const m=$('msg').value.trim();if(!m)return;$('msg').value='';add(m,'u');
+ try{const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({history:chat,message:m,context:ctx,lang:L()})});
+ const d=await r.json();if(!r.ok)throw new Error(d.error);chat.push({role:'user',content:m},{role:'assistant',content:d.reply});add(d.reply,'b')}catch(e){add('⚠ '+e.message,'b')}}
+$('send').onclick=send;$('msg').onkeydown=e=>e.key==='Enter'&&send();
+
+// ---------- History ----------
+function save(r){try{const h=JSON.parse(localStorage.getItem('afd')||'[]');h.unshift({r,t:new Date().toLocaleDateString()});localStorage.setItem('afd',JSON.stringify(h.slice(0,8)));hist()}catch{}}
+function hist(){try{const h=JSON.parse(localStorage.getItem('afd')||'[]');$('hist').innerHTML=h.length?'':`<span style="color:var(--mu)">${t('nohist')}</span>`;
+ h.forEach(x=>{const b=document.createElement('button');b.className='alt';b.textContent=`${x.t}: ${x.r.problem}`;b.onclick=()=>{ctx=x.r;show(x.r)};$('hist').append(b)})}catch{}}
+
+// start: restore saved language, then draw the page
+try{const s=localStorage.getItem('afd_lang');if(s&&T[s])$('lang').value=s}catch{}
+applyLang();
+</script></body></html>
